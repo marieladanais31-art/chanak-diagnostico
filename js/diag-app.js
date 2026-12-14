@@ -413,14 +413,14 @@
     if (draft.form) restoreFormFields(draft.form);
     S.form = draft.form || readForm();
     S.grade = draft.grade !== undefined ? draft.grade : Number(S.form.curso);
-    S.track = draft.track || S.form.programa || 'off';
+    S.track = S.link?.track || draft.track || S.form.programa || 'off';
     S.bible = draft.bible !== undefined ? draft.bible : ($('bible-toggle') ? $('bible-toggle').checked : false);
     S.us = draft.us !== undefined ? draft.us : true;
     S.results = draft.results || {};
     S.comp = draft.comp || null;
     S.spa = draft.spa || null;
     S.summary = draft.summary || null;
-    if (draft.plan && draft.plan.length) S.plan = draft.plan; else buildPlan();
+    if (S.track !== 'dual' && draft.plan && draft.plan.length) S.plan = draft.plan; else buildPlan();
     hideResumeBanner();
 
     const reqSubjs = S.plan.filter((s) => s !== 'spa');
@@ -473,7 +473,7 @@
     if (Number(f.curso) < 2) { alert('The diagnostic is taken from Grade 2 on. Kindergarten and Grade 1 do not take it.'); return; }
     if (!f.mentor.trim()) { alert(T().needMentor); return; }
     if (!$('f-consent').checked) { alert(T().needConsent); return; }
-    S.form = f; S.grade = Number(f.curso); S.track = f.programa; S.us = true; // versión única: EE. UU. / Florida (B.E.S.T.)
+    S.form = f; S.grade = Number(f.curso); S.track = S.link?.track || f.programa; S.us = true; // versión única: EE. UU. / Florida (B.E.S.T.)
     buildPlan(); renderPlanSummary();
     saveDraft({ lastSection: 'level' });
     showSection('level');
@@ -488,19 +488,34 @@
       spa: cb('f-spa'), bible: cb('bible-toggle'), consent: cb('f-consent')
     };
   }
+  function syncOptions() {
+    const field = $('f-programa');
+    if (!field) return;
+    if (S.link?.track) { field.value = S.link.track; field.disabled = true; }
+    const dual = field.value === 'dual';
+    for (const id of ['f-spa', 'bible-toggle']) {
+      const input = $(id);
+      if (!input) continue;
+      const wrap = input.closest(id === 'f-spa' ? '.fi' : '.bible-toggle-wrap');
+      if (wrap) wrap.style.display = dual ? 'none' : '';
+      input.disabled = dual;
+      if (dual) input.checked = false;
+    }
+  }
+  $('f-programa')?.addEventListener('change', syncOptions);
   function buildPlan() {
-    const plan = [];
-    if (S.track === 'dual') { plan.push('cefr'); }
-    else { plan.push('math'); if (S.form.ingles !== 'no') plan.push('ela'); }
-    plan.push('comp');
-    if ($('f-spa') && $('f-spa').checked) plan.push('spa'); // opcional: dominio de castellano
-    S.plan = plan;
+    syncOptions();
+    S.plan = C.assessmentPlan(S.track, S.form.ingles, $('f-spa')?.checked);
+    if (S.track === 'dual') {
+      S.form.spa = S.form.bible = S.bible = false;
+      S.comp = S.spa = null;
+    }
   }
   function renderPlanSummary() {
     const g = S.grade; const start = C.startLevel(g);
     const rows = S.plan.filter((s) => s !== 'comp').map((s) => (s === 'cefr' ? `<li><strong>${esc(T().subj.cefr)}</strong> — ${LANG === 'es' ? '110 preguntas, de A1 a C2' : '110 questions, A1 to C2'}</li>` : `<li><strong>${esc(T().subj[s])}</strong> — ${LANG === 'es' ? 'empieza en' : 'starts at'} ${esc(GRADE_LABEL(start))} → ${esc(GRADE_LABEL(g))}</li>`));
     if (S.form.ingles === 'no' && S.track !== 'dual') rows.push(`<li>${esc(T().skipENG)}</li>`);
-    rows.push(`<li><strong>${esc(T().subj.comp)}</strong> — ${esc(T().compIntro.replace(/^[^:]+: /, ''))}</li>`);
+    if (S.plan.includes('comp')) rows.push(`<li><strong>${esc(T().subj.comp)}</strong> — ${esc(T().compIntro.replace(/^[^:]+: /, ''))}</li>`);
     $('plan-summary').innerHTML = `<ul class="plist">${rows.join('')}</ul>`;
   }
   window.toggleBible = (cb) => { S.bible = cb.checked; };
@@ -537,6 +552,7 @@
       S.spa = null;
       S.activeSubject = null;
     }
+    if (S.track === 'dual') buildPlan();
     S.inProgress = true;
     saveDraft({ inProgress: true, lastSection: 'test' });
     window.addEventListener('beforeunload', onBeforeUnload);
@@ -780,7 +796,8 @@
   async function runComp() {
     if (S.comp) return;
     const band = S.grade <= 3 ? 1 : S.grade <= 6 ? 2 : S.grade <= 9 ? 3 : 4;
-    const areas = S.track === 'dual' ? ['ei'] : null;
+    if (S.track === 'dual') return;
+    const areas = null;
     const q = `/api/diag-items?subject=comp&level=${band}&lang=${LANG}${S.bible ? '&bible=1' : ''}${S.us ? '&us=1' : ''}${areas ? '&areas=' + areas.join(',') : ''}`;
 
     const draft = loadDraft();
@@ -1092,7 +1109,7 @@
       complementary: S.comp ? Object.fromEntries(Object.entries(S.comp.by).map(([a, v]) => [a, { correct: v.c, total: v.t }])) : null,
       pei_fields: {
         diagnostic_results: lines.join('\n'), strength_areas: sn.strong.join(', '), improvement_areas: sn.need.join(', '),
-        subject_plan: plan.join('\n'), vocational_interest: f.intereses || null, required_adaptations: S.form.ingles === 'no' ? 'Reading – ABC (English reading readiness)' : null,
+        subject_plan: plan.join('\n'), vocational_interest: f.intereses || null, required_adaptations: S.track !== 'dual' && S.form.ingles === 'no' ? 'Reading – ABC (English reading readiness)' : null,
         curriculum_base: 'Chanak Learning Units (mastery-based)', grade_level: GRADE_LABEL(Number(S.form.curso)),
       },
     };
@@ -1410,6 +1427,7 @@ ${refRows ? `<div class="pblk refs-foot"><h3>${L.refs}</h3><table class="equiv-t
           set('f-nombre', nameParam);
           if (gradeParam) set('f-curso', String(gradeParam));
           if (trackParam) set('f-programa', trackParam);
+    syncOptions();
         }
         return false; // página abierta para que nunca se bloquee
       }
@@ -1425,7 +1443,7 @@ ${refRows ? `<div class="pblk refs-foot"><h3>${L.refs}</h3><table class="equiv-t
       if (info.declared_grade != null) set('f-curso', String(info.declared_grade));
       else if (gradeParam) set('f-curso', String(gradeParam));
       if (info.declared_grade != null && Number(info.declared_grade) < 2) setTimeout(() => alert('The diagnostic is taken from Grade 2 on. Kindergarten and Grade 1 do not take it.'), 300);
-      set('f-programa', info.track || trackParam || 'off');
+      set('f-programa', info.track || trackParam || 'off'); syncOptions();
       $('link-banner').classList.remove('hidden');
 
       // Intentar sincronizar borrador guardado en el servidor para soportar cambio de dispositivo y rescate
