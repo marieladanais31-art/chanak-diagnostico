@@ -158,5 +158,11 @@
     return { level: reached, code: reached ? CEFR[reached - 1] : 'Pre-A1', borderline, nextCode: nextCode || null, pct, areas, gaps, tested: sorted.map((b) => CEFR[b.level - 1]) };
   }
 
-  return { CEFR, CEFR_PASS, cefrNext, cefrResult, MASTERY, RUN, startLevel, paceLevel, paceRange, sequence, findRun, next, finish, equivalences };
+  // One plan for new and resumed assessments. Speaking and handwriting follow CEFR.
+  function assessmentPlan(track, english, spanish) {
+    if (track === 'dual') return ['cefr'];
+    return ['math', ...(english === 'no' ? [] : ['ela']), 'comp', ...(spanish ? ['spa'] : [])];
+  }
+
+  return { assessmentPlan, CEFR, CEFR_PASS, cefrNext, cefrResult, MASTERY, RUN, startLevel, paceLevel, paceRange, sequence, findRun, next, finish, equivalences };
 });

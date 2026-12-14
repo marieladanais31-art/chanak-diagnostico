@@ -109,3 +109,12 @@ test('CEFR: Pre-A1 y nivel en el límite', () => {
   const r = C.cefrResult([cblock(1, 20), cblock(2, 12)]);
   assert.equal(r.code, 'A1'); assert.equal(r.borderline, true);
 });
+
+test('Dual: solo inglés aun con castellano seleccionado', () => {
+  for (const e of ['si', 'no', undefined]) for (const spa of [true,false])
+    assert.deepEqual(C.assessmentPlan('dual', e, spa), ['cefr']);
+});
+test('Off-Campus conserva las opciones y su orden', () => {
+  assert.deepEqual(C.assessmentPlan('off','no',false), ['math','comp']);
+  assert.deepEqual(C.assessmentPlan('off','si',true), ['math','ela','comp','spa']);
+});
